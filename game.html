@@ -2457,6 +2457,8 @@ window.NETROOM = (function () {
       if (controls(hi)) { S.needRoll = S.rollKey; render(); return; }   // 내 영웅: 버튼을 눌러 직접 굴림
       doRoll();
     });
+    // AI 영웅: 주사위가 다 멈출 때까지 기다린 뒤 행동 (굴리는 중에 화면이 다시 그려져 끊기지 않게)
+    if (!controls(hi)) q(g.b.combo ? 2300 : 1500, function () { S.rollNow = false; });
   }
   function doRoll() {
     S.needRoll = null; S.hideDice = false; S.rollNow = true; render(); spinDice(); SND.play('shake'); setTimeout(function () { SND.play('roll'); }, 180);
