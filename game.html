@@ -285,6 +285,8 @@ body{background-image:linear-gradient(rgba(12,9,18,.80),rgba(12,9,18,.90)),var(-
 .ghead .mini{flex:0 0 auto;padding:6px 9px}
 .ghead .snd{margin-left:0}
 .bgmb{margin-left:0}
+.bgmintro{text-align:center;font-weight:800;font-size:15px;line-height:1.55;color:#ffe7a0;background:rgba(255,190,80,.1);border:1px solid rgba(255,200,100,.35);border-radius:10px;padding:9px 10px;margin-bottom:10px}
+.bgmno{display:block;margin:6px auto 0;opacity:.8}
 .bgmopt.on{background:linear-gradient(180deg,#ffd36a,#c98a1a);color:#2a1600;border-color:#ffe7a0;font-weight:900}
 .ghead .track{flex:1;min-width:0;margin:0;border:0;padding:12px 4px 2px;gap:3px;background:rgba(0,0,0,.35);border-radius:10px}
 .track .tile{width:26px;height:26px;font-size:12px;border-radius:5px}
@@ -644,7 +646,7 @@ var SND = (function () {
     } catch (e) { ctx = null; }
     if (ctx) {
       bgmGain = ctx.createGain(); bgmGain.gain.value = 0; bgmGain.connect(master);
-      applyScene();
+      initEls(); applyScene();
     }
   }
   ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) { document.addEventListener(ev, unlock, { capture: true, passive: true }); });
@@ -718,39 +720,53 @@ var SND = (function () {
   var BOSS = { id: 'boss', name: '보스 · Dripstone Depths', src: 'bgm_boss.mp3', gain: 0.75 };
   var sel = 'classic'; try { sel = localStorage.getItem('6sh_bgm') || 'classic'; } catch (e) { }
   if (!TRACKS.some(function (t) { return t.id === sel; })) sel = 'classic';
-  var tbuf = {}, tload = {}, tfail = {}, cur = null;   // cur = { id, src, g }
+  // 긴 음악은 통째로 풀지 않고 <audio>로 흘려 재생 (휴대폰 메모리 부족으로 안 나오는 문제 방지)
+  var classicBuf = null, classicLoading = false, cur = null, EL = [], elFree = 0;
+  var SILENT = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
   function trackOf(id) { return id === 'boss' ? BOSS : TRACKS.filter(function (t) { return t.id === id; })[0] || TRACKS[0]; }
-  function loadTrack(id, cb) {
-    if (tbuf[id]) return cb(tbuf[id]); if (tfail[id]) return cb(null);
-    (tload[id] = tload[id] || []).push(cb); if (tload[id].length > 1) return;
-    var done = function (b) { if (b) tbuf[id] = b; else tfail[id] = true; var l = tload[id]; tload[id] = null; l.forEach(function (f) { f(b); }); };
-    var T = trackOf(id);
-    try {
-      if (id === 'classic') { if (!DATA.bgm) return done(null); ctx.decodeAudioData(b64ToBuf(DATA.bgm), done, function () { done(null); }); return; }
-      fetch(T.src).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
-        .then(function (ab) { ctx.decodeAudioData(ab, done, function () { done(null); }); })
-        .catch(function () { done(null); });
-    } catch (e) { done(null); }
+  function initEls() {
+    if (EL.length || !ctx) return;
+    for (var i = 0; i < 2; i++) {
+      var el = new Audio(); el.preload = 'auto'; el.loop = true; el.setAttribute('playsinline', '');
+      var g = ctx.createGain(); g.gain.value = 0;
+      try { ctx.createMediaElementSource(el).connect(g); g.connect(bgmGain); } catch (e) { }
+      el.src = SILENT; var p = el.play(); if (p && p.catch) p.catch(function () { });   // 터치할 때 미리 재생 권한 받아 두기
+      EL.push({ el: el, g: g });
+    }
   }
+  function fadeOut(c) {
+    if (!c) return; var t = ctx.currentTime;
+    try { c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.linearRampToValueAtTime(0, t + 1.2); } catch (e) { }
+    if (c.src) { try { c.src.stop(t + 1.3); } catch (e) { } }
+    if (c.slot) { var sl = c.slot; setTimeout(function () { if (!cur || cur.slot !== sl) { try { sl.el.pause(); } catch (e) { } } }, 1350); }
+  }
+  function fadeIn(c, v) { var t = ctx.currentTime; c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(0, t); c.g.gain.linearRampToValueAtTime(v, t + 1.2); }
   function wantId() { return scene === 'boss' ? 'boss' : sel; }
   function switchTo(id) {
     if (!ctx || !bgmGain) return;
     if (cur && cur.id === id) return;
-    var want = id;
-    loadTrack(id, function (b) {
-      if (wantId() !== want && !(want === sel && wantId() === 'boss' && tfail.boss)) return;   // 그 사이에 장면이 바뀜
-      if (!b) { if (id === 'boss') return switchTo(sel); if (id !== 'classic') return switchTo('classic'); return; }
-      if (cur && cur.id === id) return;
-      var t = ctx.currentTime, old = cur;
-      if (old) { try { old.g.gain.cancelScheduledValues(t); old.g.gain.setValueAtTime(old.g.gain.value, t); old.g.gain.linearRampToValueAtTime(0, t + 1.2); old.src.stop(t + 1.3); } catch (e) { } }
-      var src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.loop = true;
-      if (b.duration > 2) { src.loopStart = 0.05; src.loopEnd = b.duration - 0.05; }   // mp3 앞뒤 빈 틈 없이 반복
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(trackOf(id).gain, t + 1.2);
-      src.connect(g); g.connect(bgmGain); src.start(t, id === 'classic' ? 0 : 0.05);
-      cur = { id: id, src: src, g: g };
-      // 메모리 아끼기: 지금 곡·보스곡만 남김
-      Object.keys(tbuf).forEach(function (k) { if (k !== id && k !== 'boss' && k !== sel) delete tbuf[k]; });
-    });
+    var T = trackOf(id);
+    if (id === 'classic') {
+      if (!classicBuf) {
+        if (classicLoading || !DATA.bgm) return; classicLoading = true;
+        try { ctx.decodeAudioData(b64ToBuf(DATA.bgm), function (b) { classicBuf = b; classicLoading = false; if (wantId() === 'classic' || (cur && cur.failed)) switchTo('classic'); }, function () { classicLoading = false; }); } catch (e) { classicLoading = false; }
+        return;
+      }
+      var old = cur, src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = classicBuf; src.loop = true;
+      src.connect(g); g.connect(bgmGain); src.start();
+      cur = { id: id, src: src, g: g }; fadeIn(cur, T.gain); fadeOut(old); return;
+    }
+    initEls(); if (!EL.length) return switchTo('classic');
+    var slot = EL[elFree]; elFree = 1 - elFree;
+    if (cur && cur.slot === slot) { slot = EL[elFree]; elFree = 1 - elFree; }
+    var old2 = cur, me = { id: id, slot: slot, g: slot.g };
+    cur = me;
+    var el = slot.el; el.onerror = null;
+    el.onerror = function () { if (cur === me) { me.failed = true; cur = old2; if (id === 'boss') switchTo(sel === 'boss' ? 'classic' : sel); else switchTo('classic'); } };
+    try { el.pause(); } catch (e) { }
+    el.src = T.src; el.loop = true; try { el.currentTime = 0; } catch (e) { }
+    var p = el.play(); if (p && p.catch) p.catch(function () { var retry = function () { if (cur === me) el.play().catch(function () { }); document.removeEventListener('pointerdown', retry, true); }; document.addEventListener('pointerdown', retry, true); });
+    fadeIn(me, T.gain); fadeOut(old2);
   }
   function setTrack(id) { sel = id; try { localStorage.setItem('6sh_bgm', id); } catch (e) { } if (unlocked) { unlock(); applyScene(); } }
   // 장면별 음량: 처음화면·지도는 잔잔하게, 전투·보스는 크게
@@ -2040,14 +2056,21 @@ window.NETROOM = (function () {
 
   // ---------- 소리 버튼 ----------
   function sndBtn() { return '<button class="mini snd" data-a="snd">' + (SND.isOn() ? '🔊' : '🔇') + '</button><button class="mini bgmb" data-a="bgm" title="배경음악 고르기">🎵</button>'; }
-  function bgmModal() {
+  function bgmModal(intro) {
     var cur = SND.track();
-    modal('<h3>🎵 배경음악 고르기</h3><div class="small" style="margin-bottom:8px">게임 중 흐르는 음악을 골라요. 보스전에서는 보스 전용 음악이 나와요.</div>' +
+    modal('<h3>🎵 배경음악 고르기</h3>' +
+      (intro ? '<div class="bgmintro">배경음악을 바꿀 수 있어요!<br>마음에 드는 음악을 골라 보세요 🎶<br><span class="small">게임 중에도 위쪽 <b>🎵</b> 버튼으로 언제든 바꿀 수 있어요.</span></div>'
+             : '<div class="small" style="margin-bottom:8px">게임 중 흐르는 음악을 골라요. 보스전에서는 보스 전용 음악이 나와요.</div>') +
       SND.tracks.map(function (t) { return '<button class="mid bgmopt' + (t.id === cur ? ' on' : '') + '" data-m="t:' + t.id + '">' + (t.id === cur ? '▶ ' : '') + t.name + '</button>'; }).join('') +
-      '<button class="mid ghost" data-m="x">닫기</button>', function (v) {
+      (intro ? '<button class="mid go" data-m="x">이 음악으로 시작하기</button><button class="mini ghost bgmno" data-m="no">다음부터 이 안내 안 보기</button>' : '<button class="mid ghost" data-m="x">닫기</button>'), function (v) {
         if (v === 'x') return closeModal();
-        if (v.indexOf('t:') === 0) { if (!SND.isOn()) { SND.toggle(); render(); } SND.setTrack(v.slice(2)); SND.play('pick'); bgmModal(); toast('🎵 ' + SND.tracks.filter(function (t) { return t.id === v.slice(2); })[0].name, 1300); }
+        if (v === 'no') { try { localStorage.setItem('6sh_bgm_nointro', '1'); } catch (e) { } toast('🎵 버튼으로 언제든 바꿀 수 있어요', 1500); return closeModal(); }
+        if (v.indexOf('t:') === 0) { var id = v.slice(2); if (!SND.isOn()) { SND.toggle(); render(); } SND.setTrack(id); SND.play('pick'); bgmModal(intro); toast('🎵 ' + SND.tracks.filter(function (t) { return t.id === id; })[0].name, 1300); }
       });
+  }
+  function bgmIntro() {
+    try { if (localStorage.getItem('6sh_bgm_nointro')) return; } catch (e) { }
+    setTimeout(function () { if (S.screen !== 'game' || $('#modal').classList.contains('on')) return; bgmModal(true); }, 900);
   }
 
   // ---------- 그림 자원 (복셀 던전 팩) ----------
@@ -2738,7 +2761,7 @@ window.NETROOM = (function () {
       case 'start':
         S.g = E.newGame(S.setup.scen, S.setup.seats.map(function (x) { return { hero: x.hero, kind: x.kind, pname: x.kind === 'ai' ? '' : (S.setup.kind === 'solo' ? '' : x.pname) }; }), { diff: S.setup.diff || 'normal' });
         S.lastGameSetup = { scen: S.setup.scen, seats: S.setup.seats, diff: S.setup.diff || 'normal' };
-        S.screen = 'game'; S.sel = []; window.scrollTo(0, 0); commit(); break;
+        S.screen = 'game'; S.sel = []; window.scrollTo(0, 0); commit(); bgmIntro(); break;
       case 'again':
         if (S.net) { if (S.net.isHost) { S.g = null; S.screen = 'lobby'; S.net.started = false; publishLobby(); render(); } else toast('방장이 다시 시작할 수 있어요'); }
         else { S.g = E.newGame(S.lastGameSetup.scen, S.lastGameSetup.seats.map(function (x) { return { hero: x.hero, kind: x.kind, pname: x.kind === 'ai' || S.setup.kind === 'solo' ? '' : x.pname }; }), { diff: S.lastGameSetup.diff }); S.sel = []; S.recDone = false; commit(); }
@@ -2968,7 +2991,7 @@ window.NETROOM = (function () {
           if (mergedMine) { n.rev++; }
         } catch (e) { }
       }
-      if (S.g && S.screen === 'lobby') { S.screen = 'game'; S.sel = []; window.scrollTo(0, 0); }
+      if (S.g && S.screen === 'lobby') { S.screen = 'game'; S.sel = []; window.scrollTo(0, 0); bgmIntro(); }
       if (changed) { S.sel = []; setPresence(); }
       if (!n.isHost && S.screen === 'lobby') {
         var mine = n.lobby.seats.some(function (s) { return s.owner === myId; });
@@ -3013,7 +3036,7 @@ window.NETROOM = (function () {
   function netStart() {
     var n = S.net; var L = n.lobby;
     S.g = E.newGame(L.scen || 'fields', L.seats.map(function (s) { return { hero: s.hero, kind: s.kind, owner: s.owner, pname: s.kind === 'ai' ? '' : s.pname }; }), { diff: L.diff || 'normal' });
-    S.screen = 'game'; S.sel = []; n.started = true; window.scrollTo(0, 0); commit();
+    S.screen = 'game'; S.sel = []; n.started = true; window.scrollTo(0, 0); commit(); bgmIntro();
   }
   function shareRoom() {
     var code = S.net ? S.net.code : '', url = inviteUrl(code), oneClick = url.indexOf('?room=') >= 0;
