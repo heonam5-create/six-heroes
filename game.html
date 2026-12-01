@@ -1729,28 +1729,13 @@ window.NETROOM = (function () {
   }
   // 설명 창이 몬스터를 가리지 않게: 몬스터 옆의 빈 공간을 재서 그 안에 맞춤
   function fitCallout() {
-    var c = document.querySelector('.callout'), ar = $('#arena'); if (!c || !ar) return;
-    var A = ar.getBoundingClientRect(), M = bodyRect('#mon'); if (!M) return;
-    var foe = c.classList.contains('foe'), gap = 8;
-    var L = M.left - A.left - gap * 2, R = A.right - (M.left + M.width) - gap * 2;
-    var side = foe ? (R >= 96 || R >= L ? 'r' : 'l') : (L >= 96 || L >= R ? 'l' : 'r'), sp = side === 'l' ? L : R;
-    c.style.top = ''; c.style.bottom = '';
-    if (sp >= 108) {
-      c.classList.remove('cbottom');
-      c.style.width = Math.min(sp, A.width * 0.42) + 'px';
-      if (side === 'l') { c.style.left = gap + 'px'; c.style.right = 'auto'; } else { c.style.right = gap + 'px'; c.style.left = 'auto'; }
-    } else {
-      // 양옆이 좁으면 능력 칸 위쪽(몬스터 발 아래)에 가로로 낮게
-      c.classList.add('cbottom'); c.style.width = ''; c.style.left = gap + 'px'; c.style.right = gap + 'px';
-    }
-    // 위아래로도 화면 안에 들어오게
-    var r = c.getBoundingClientRect();
-    if (!c.classList.contains('cbottom') && r.height > A.height - 70) { c.classList.add('cbottom'); c.style.width = ''; c.style.left = gap + 'px'; c.style.right = gap + 'px'; }
-    else if (r.bottom > A.bottom - 4 && !c.classList.contains('cbottom')) { c.style.top = Math.max(4, A.height - r.height - 8) + 'px'; }
+    // 모든 몬스터에서 설명 창은 항상 아래쪽(몬스터 발 아래)에 가로로 낮게
+    var c = document.querySelector('.callout'); if (!c) return;
+    c.classList.add('cbottom'); c.style.width = ''; c.style.top = ''; c.style.bottom = ''; c.style.left = '8px'; c.style.right = '8px';
   }
   function calloutView() {
     var c = S.callout; if (!c) return '';
-    return '<div class="callout ' + (c.foe ? 'foe' : 'hero') + '">' + c.html + '</div>';
+    return '<div class="callout cbottom ' + (c.foe ? 'foe' : 'hero') + '" style="left:8px;right:8px">' + c.html + '</div>';
   }
   function arenaView(g) {
     var e = g.b.enemy; var EN = E.ENEMIES[e.key]; var v = vEnemy();
