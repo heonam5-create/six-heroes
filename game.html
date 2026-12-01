@@ -330,6 +330,7 @@ body{background-image:linear-gradient(rgba(12,9,18,.80),rgba(12,9,18,.90)),var(-
 .r{display:inline-block;font-weight:900;padding:1px 7px;border-radius:7px;margin:1px;font-size:13px;background:rgba(0,0,0,.35);color:#fff}
 .r.dmg{background:#e5484d}.r.heal{background:#2f8a43}.r.shd{background:#2a5c8f}
 @keyframes cin{from{transform:scale(.6);opacity:0}}
+.callout.still{animation:none!important}
 #mon.lunge{animation:lunge .45s ease-out}
 #mon.recoil{animation:recoil .35s ease-out}
 @keyframes lunge{30%{transform:translate(var(--tx,0),26px) scale(1.18)}}
@@ -1734,8 +1735,9 @@ window.NETROOM = (function () {
     c.classList.add('cbottom'); c.style.width = ''; c.style.top = ''; c.style.bottom = ''; c.style.left = '8px'; c.style.right = '8px';
   }
   function calloutView() {
-    var c = S.callout; if (!c) return '';
-    return '<div class="callout cbottom ' + (c.foe ? 'foe' : 'hero') + '" style="left:8px;right:8px">' + c.html + '</div>';
+    var c = S.callout; if (!c) { S._coLast = null; return ''; }
+    var still = S._coLast === c; S._coLast = c;   // 같은 설명이면 다시 그려도 등장 효과를 반복하지 않음
+    return '<div class="callout cbottom ' + (still ? 'still ' : '') + (c.foe ? 'foe' : 'hero') + '" style="left:8px;right:8px">' + c.html + '</div>';
   }
   function arenaView(g) {
     var e = g.b.enemy; var EN = E.ENEMIES[e.key]; var v = vEnemy();
@@ -2057,7 +2059,7 @@ window.NETROOM = (function () {
   function monHtml(key, id) {
     var m = VOX.mon[key]; if (!m) return '';
     var z = monSize(key);
-    return '<div ' + (id ? 'id="' + id + '" ' : '') + 'class="spr m-' + key + '"' + (id === 'mon' && m.css ? ' data-an="' + MON.anim + '" data-k="' + MON.anim + (MON.anim === 'idle' ? '' : ':' + Math.round(MON.t0)) + '"' : '') + ' style="width:' + z.w.toFixed(1) + 'px;height:' + z.h.toFixed(1) + 'px;flex:0 0 ' + z.w.toFixed(1) + 'px;margin-bottom:' + z.mb.toFixed(1) + 'px;--tx:' + z.tx.toFixed(1) + 'px;transform:translateX(var(--tx));image-rendering:' + (z.sc >= 1 ? 'pixelated' : 'auto') + ';background-size:' + (m.n * z.w).toFixed(1) + 'px ' + z.h.toFixed(1) + 'px;background-position:' + (-m.idle[0] * z.w).toFixed(1) + 'px 0"></div>';
+    return '<div ' + (id ? 'id="' + id + '" ' : '') + 'class="spr m-' + key + '"' + (id === 'mon' && m.css ? ' data-an="' + MON.anim + '" data-k="' + MON.anim + (MON.anim === 'idle' ? '' : ':' + Math.round(MON.t0)) + '"' : '') + ' style="' + (id === 'mon' && m.css && MON.anim !== 'idle' ? 'animation-delay:-' + Math.max(0, Math.round(performance.now() - MON.t0)) + 'ms;' : '') + 'width:' + z.w.toFixed(1) + 'px;height:' + z.h.toFixed(1) + 'px;flex:0 0 ' + z.w.toFixed(1) + 'px;margin-bottom:' + z.mb.toFixed(1) + 'px;--tx:' + z.tx.toFixed(1) + 'px;transform:translateX(var(--tx));image-rendering:' + (z.sc >= 1 ? 'pixelated' : 'auto') + ';background-size:' + (m.n * z.w).toFixed(1) + 'px ' + z.h.toFixed(1) + 'px;background-position:' + (-m.idle[0] * z.w).toFixed(1) + 'px 0"></div>';
   }
   var FXL = [];
   function layer() { return $('#fxl'); }
@@ -2117,7 +2119,7 @@ window.NETROOM = (function () {
         var dur = { attack: 420, hurt: 360 }[MON.anim];
         if (dur && now - MON.t0 > dur) MON.anim = 'idle';
         var an = MON.anim + (MON.anim === 'idle' ? '' : ':' + Math.round(MON.t0));
-        if (el.getAttribute('data-k') !== an) { el.setAttribute('data-k', an); el.setAttribute('data-an', ''); void el.offsetWidth; el.setAttribute('data-an', MON.anim); }
+        if (el.getAttribute('data-k') !== an) { el.style.animationDelay = ''; el.setAttribute('data-k', an); el.setAttribute('data-an', ''); void el.offsetWidth; el.setAttribute('data-an', MON.anim); }
       } else {
       var seg = m[MON.anim] || m.idle, fps = MON.anim === 'idle' ? 7 : MON.anim === 'death' ? 9 : 13;
       var f = Math.floor((now - MON.t0) / 1000 * fps);
