@@ -718,7 +718,7 @@ var SND = (function () {
     { id: 'dungeon5', name: '던전 5 · 우거진 숲', src: 'bgm_dungeon5.mp3', gain: 1.2 }
   ];
   var BOSS = { id: 'boss', name: '보스 · Dripstone Depths', src: 'bgm_boss.mp3', gain: 0.75 };
-  var sel = 'classic'; try { sel = localStorage.getItem('6sh_bgm') || 'classic'; } catch (e) { }
+  var sel = 'classic';   // 접속할 때마다 기본은 에픽 던전
   if (!TRACKS.some(function (t) { return t.id === sel; })) sel = 'classic';
   // 긴 음악은 통째로 풀지 않고 <audio>로 흘려 재생 (휴대폰 메모리 부족으로 안 나오는 문제 방지)
   var classicBuf = null, classicLoading = false, cur = null, EL = [], elFree = 0;
@@ -768,7 +768,7 @@ var SND = (function () {
     var p = el.play(); if (p && p.catch) p.catch(function () { var retry = function () { if (cur === me) el.play().catch(function () { }); document.removeEventListener('pointerdown', retry, true); }; document.addEventListener('pointerdown', retry, true); });
     fadeIn(me, T.gain); fadeOut(old2);
   }
-  function setTrack(id) { sel = id; try { localStorage.setItem('6sh_bgm', id); } catch (e) { } if (unlocked) { unlock(); applyScene(); } }
+  function setTrack(id) { sel = id; if (unlocked) { unlock(); applyScene(); } }
   // 장면별 음량: 처음화면·지도는 잔잔하게, 전투·보스는 크게
   var MIX = { menu: .22, map: .22, battle: .42, boss: .5, win: .15, lose: .1, '': 0 };
   function applyScene() {
@@ -2064,13 +2064,22 @@ window.NETROOM = (function () {
       SND.tracks.map(function (t) { return '<button class="mid bgmopt' + (t.id === cur ? ' on' : '') + '" data-m="t:' + t.id + '">' + (t.id === cur ? '▶ ' : '') + t.name + '</button>'; }).join('') +
       (intro ? '<button class="mid go" data-m="x">이 음악으로 시작하기</button><button class="mini ghost bgmno" data-m="no">다음부터 이 안내 안 보기</button>' : '<button class="mid ghost" data-m="x">닫기</button>'), function (v) {
         if (v === 'x') return closeModal();
-        if (v === 'no') { try { localStorage.setItem('6sh_bgm_nointro', '1'); } catch (e) { } toast('🎵 버튼으로 언제든 바꿀 수 있어요', 1500); return closeModal(); }
+        if (v === 'no') { try { localStorage.setItem('6sh_bgm_nointro2', '1'); } catch (e) { } toast('🎵 버튼으로 언제든 바꿀 수 있어요', 1500); return closeModal(); }
         if (v.indexOf('t:') === 0) { var id = v.slice(2); if (!SND.isOn()) { SND.toggle(); render(); } SND.setTrack(id); SND.play('pick'); bgmModal(intro); toast('🎵 ' + SND.tracks.filter(function (t) { return t.id === id; })[0].name, 1300); }
       });
   }
+  // 게임을 시작하면 배경음악 고르기 안내 (다른 창·연출이 끝날 때까지 기다렸다가 띄움)
+  var bgmIntroT = null;
   function bgmIntro() {
-    try { if (localStorage.getItem('6sh_bgm_nointro')) return; } catch (e) { }
-    setTimeout(function () { if (S.screen !== 'game' || $('#modal').classList.contains('on')) return; bgmModal(true); }, 900);
+    try { if (localStorage.getItem('6sh_bgm_nointro2')) return; } catch (e) { }
+    if (SND.track() !== 'classic') SND.setTrack('classic');
+    clearInterval(bgmIntroT); var tries = 0;
+    bgmIntroT = setInterval(function () {
+      tries++; if (tries > 60 || S.screen !== 'game') { clearInterval(bgmIntroT); return; }
+      if (tries < 2) return;
+      var m = $('#modal'); if ((m && m.classList.contains('on')) || document.querySelector('.campfx,.dreward')) return;
+      clearInterval(bgmIntroT); bgmModal(true);
+    }, 500);
   }
 
   // ---------- 그림 자원 (복셀 던전 팩) ----------
@@ -2764,7 +2773,7 @@ window.NETROOM = (function () {
         S.screen = 'game'; S.sel = []; window.scrollTo(0, 0); commit(); bgmIntro(); break;
       case 'again':
         if (S.net) { if (S.net.isHost) { S.g = null; S.screen = 'lobby'; S.net.started = false; publishLobby(); render(); } else toast('방장이 다시 시작할 수 있어요'); }
-        else { S.g = E.newGame(S.lastGameSetup.scen, S.lastGameSetup.seats.map(function (x) { return { hero: x.hero, kind: x.kind, pname: x.kind === 'ai' || S.setup.kind === 'solo' ? '' : x.pname }; }), { diff: S.lastGameSetup.diff }); S.sel = []; S.recDone = false; commit(); }
+        else { S.g = E.newGame(S.lastGameSetup.scen, S.lastGameSetup.seats.map(function (x) { return { hero: x.hero, kind: x.kind, pname: x.kind === 'ai' || S.setup.kind === 'solo' ? '' : x.pname }; }), { diff: S.lastGameSetup.diff }); S.sel = []; S.recDone = false; commit(); bgmIntro(); }
         break;
       case 'advance': act(function (g) { E.advance(g); return null; }); window.scrollTo(0, 0); break;
       case 'end': act(function (g) { return E.endTurn(g, g.b.turn); }); break;
