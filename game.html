@@ -284,6 +284,8 @@ body{background-image:linear-gradient(rgba(12,9,18,.80),rgba(12,9,18,.90)),var(-
 .ghead{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .ghead .mini{flex:0 0 auto;padding:6px 9px}
 .ghead .snd{margin-left:0}
+.bgmb{margin-left:0}
+.bgmopt.on{background:linear-gradient(180deg,#ffd36a,#c98a1a);color:#2a1600;border-color:#ffe7a0;font-weight:900}
 .ghead .track{flex:1;min-width:0;margin:0;border:0;padding:12px 4px 2px;gap:3px;background:rgba(0,0,0,.35);border-radius:10px}
 .track .tile{width:26px;height:26px;font-size:12px;border-radius:5px}
 .track .tile .ti{width:18px;height:18px;font-size:14px;line-height:18px;text-align:center}
@@ -640,9 +642,9 @@ var SND = (function () {
         try { ctx.decodeAudioData(b64ToBuf(DATA[k]), function (b) { bufs[k] = b; }, function () { }); } catch (e) { }
       });
     } catch (e) { ctx = null; }
-    if (ctx && DATA.bgm) {
+    if (ctx) {
       bgmGain = ctx.createGain(); bgmGain.gain.value = 0; bgmGain.connect(master);
-      try { ctx.decodeAudioData(b64ToBuf(DATA.bgm), function (b) { bgm = ctx.createBufferSource(); bgm.buffer = b; bgm.loop = true; bgm.connect(bgmGain); bgm.start(); applyScene(); }, function () { }); } catch (e) { }
+      applyScene();
     }
   }
   ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) { document.addEventListener(ev, unlock, { capture: true, passive: true }); });
@@ -703,10 +705,59 @@ var SND = (function () {
       os.connect(g); g.connect(master); os.start(tt); os.stop(tt + 0.3);
     });
   }
-  // 장면별 음량: 처음화면·지도는 잔잔하게, 전투·보스는 크게 (배경음악 하나만 사용)
-  var MIX = { menu: .22, map: .22, battle: .42, boss: .55, win: .15, lose: .1, '': 0 };
+  // ---------- 배경음악 고르기 ----------
+  // gain: 곡마다 소리 크기를 비슷하게 맞춘 값
+  var TRACKS = [
+    { id: 'classic', name: '기본 · Epic Dungeon', gain: 1 },
+    { id: 'dungeon1', name: '던전 1 · 정글의 깊은 곳', src: 'bgm_dungeon1.mp3', gain: 0.87 },
+    { id: 'dungeon2', name: '던전 2 · 얼음의 수수께끼', src: 'bgm_dungeon2.mp3', gain: 1.6 },
+    { id: 'dungeon3', name: '던전 3 · 신비로운 여정', src: 'bgm_dungeon3.mp3', gain: 1.4 },
+    { id: 'dungeon4', name: '던전 4 · 해저로의 하강', src: 'bgm_dungeon4.mp3', gain: 1.6 },
+    { id: 'dungeon5', name: '던전 5 · 우거진 숲', src: 'bgm_dungeon5.mp3', gain: 1.2 }
+  ];
+  var BOSS = { id: 'boss', name: '보스 · Dripstone Depths', src: 'bgm_boss.mp3', gain: 0.75 };
+  var sel = 'classic'; try { sel = localStorage.getItem('6sh_bgm') || 'classic'; } catch (e) { }
+  if (!TRACKS.some(function (t) { return t.id === sel; })) sel = 'classic';
+  var tbuf = {}, tload = {}, tfail = {}, cur = null;   // cur = { id, src, g }
+  function trackOf(id) { return id === 'boss' ? BOSS : TRACKS.filter(function (t) { return t.id === id; })[0] || TRACKS[0]; }
+  function loadTrack(id, cb) {
+    if (tbuf[id]) return cb(tbuf[id]); if (tfail[id]) return cb(null);
+    (tload[id] = tload[id] || []).push(cb); if (tload[id].length > 1) return;
+    var done = function (b) { if (b) tbuf[id] = b; else tfail[id] = true; var l = tload[id]; tload[id] = null; l.forEach(function (f) { f(b); }); };
+    var T = trackOf(id);
+    try {
+      if (id === 'classic') { if (!DATA.bgm) return done(null); ctx.decodeAudioData(b64ToBuf(DATA.bgm), done, function () { done(null); }); return; }
+      fetch(T.src).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
+        .then(function (ab) { ctx.decodeAudioData(ab, done, function () { done(null); }); })
+        .catch(function () { done(null); });
+    } catch (e) { done(null); }
+  }
+  function wantId() { return scene === 'boss' ? 'boss' : sel; }
+  function switchTo(id) {
+    if (!ctx || !bgmGain) return;
+    if (cur && cur.id === id) return;
+    var want = id;
+    loadTrack(id, function (b) {
+      if (wantId() !== want && !(want === sel && wantId() === 'boss' && tfail.boss)) return;   // 그 사이에 장면이 바뀜
+      if (!b) { if (id === 'boss') return switchTo(sel); if (id !== 'classic') return switchTo('classic'); return; }
+      if (cur && cur.id === id) return;
+      var t = ctx.currentTime, old = cur;
+      if (old) { try { old.g.gain.cancelScheduledValues(t); old.g.gain.setValueAtTime(old.g.gain.value, t); old.g.gain.linearRampToValueAtTime(0, t + 1.2); old.src.stop(t + 1.3); } catch (e) { } }
+      var src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.loop = true;
+      if (b.duration > 2) { src.loopStart = 0.05; src.loopEnd = b.duration - 0.05; }   // mp3 앞뒤 빈 틈 없이 반복
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(trackOf(id).gain, t + 1.2);
+      src.connect(g); g.connect(bgmGain); src.start(t, id === 'classic' ? 0 : 0.05);
+      cur = { id: id, src: src, g: g };
+      // 메모리 아끼기: 지금 곡·보스곡만 남김
+      Object.keys(tbuf).forEach(function (k) { if (k !== id && k !== 'boss' && k !== sel) delete tbuf[k]; });
+    });
+  }
+  function setTrack(id) { sel = id; try { localStorage.setItem('6sh_bgm', id); } catch (e) { } if (unlocked) { unlock(); applyScene(); } }
+  // 장면별 음량: 처음화면·지도는 잔잔하게, 전투·보스는 크게
+  var MIX = { menu: .22, map: .22, battle: .42, boss: .5, win: .15, lose: .1, '': 0 };
   function applyScene() {
     if (!bgmGain || !ctx) return;
+    if (on) switchTo(wantId());
     var v = on ? (MIX[scene] != null ? MIX[scene] : .22) : 0, t = ctx.currentTime;
     try { if (ctx.state === 'suspended') ctx.resume(); bgmGain.gain.cancelScheduledValues(t); bgmGain.gain.setValueAtTime(bgmGain.gain.value, t); bgmGain.gain.linearRampToValueAtTime(v, t + 0.9); } catch (e) { }
   }
@@ -715,7 +766,7 @@ var SND = (function () {
     on = !on; try { localStorage.setItem('6sh_snd', on ? 'on' : 'off'); } catch (e) { }
     unlock(); if (master) master.gain.value = on ? 1 : 0; applyScene(); return on;
   }
-  return { play: play, jingle: jingle, fanfare: fanfare, heart: heart, setScene: setScene, toggle: toggle, isOn: function () { return on; } };
+  return { play: play, jingle: jingle, fanfare: fanfare, heart: heart, setScene: setScene, toggle: toggle, isOn: function () { return on; }, tracks: TRACKS, track: function () { return sel; }, setTrack: setTrack };
 })();
 
 // ===== 6면 영웅 (6 Sided Heroes) 한국어 디지털판 — 게임 엔진 =====
@@ -1657,7 +1708,7 @@ window.NETROOM = (function () {
       '<button class="big" data-a="hotseat">🤝 한 폰으로 같이 <small>돌려가며 하기</small></button>' +
       '<button class="big ghost" data-a="rules">📖 게임 방법</button>' +
       '<button class="big ghost" data-a="records">🏅 기록 · 업적 <small>' + titleOf(getRec()) + '</small></button>' +
-      '<div style="text-align:center;margin:8px 0">' + sndBtn() + ' <span class="small">소리 켜기/끄기</span></div>' + '<div class="credit">원작: <b>6 Sided Heroes</b> — Andreas Lau (@andidebob)<br>CC BY-NC-SA 4.0 라이선스로 공개된 게임을 한국어 디지털판으로 옮겼습니다. 비상업적으로만 이용하세요.<br>몬스터 그림: 제공받은 픽셀아트 에셋 · 배경: Voxel Dungeon Pack — Cole Foster (CC0) · 공격·마법 효과: PVFX Foundry (CC0) · 영웅 초상화: Batareya<br>배경음악: kaden_cook — Epic Dungeon Beat · 효과음: JDSherbert, Kenney, OpenGameArt·Fantasy Forge (CC0)</div>' +
+      '<div style="text-align:center;margin:8px 0">' + sndBtn() + ' <span class="small">소리 켜기/끄기 · 🎵 배경음악 고르기</span></div>' + '<div class="credit">원작: <b>6 Sided Heroes</b> — Andreas Lau (@andidebob)<br>CC BY-NC-SA 4.0 라이선스로 공개된 게임을 한국어 디지털판으로 옮겼습니다. 비상업적으로만 이용하세요.<br>몬스터 그림: 제공받은 픽셀아트 에셋 · 배경: Voxel Dungeon Pack — Cole Foster (CC0) · 공격·마법 효과: PVFX Foundry (CC0) · 영웅 초상화: Batareya<br>배경음악: kaden_cook — Epic Dungeon Beat · Kounine — Dungeon Music Pack · Dripstone Depths(보스전) · 효과음: JDSherbert, Kenney, OpenGameArt·Fantasy Forge (CC0)</div>' +
       '</div>';
   }
 
@@ -1988,7 +2039,16 @@ window.NETROOM = (function () {
 
 
   // ---------- 소리 버튼 ----------
-  function sndBtn() { return '<button class="mini snd" data-a="snd">' + (SND.isOn() ? '🔊' : '🔇') + '</button>'; }
+  function sndBtn() { return '<button class="mini snd" data-a="snd">' + (SND.isOn() ? '🔊' : '🔇') + '</button><button class="mini bgmb" data-a="bgm" title="배경음악 고르기">🎵</button>'; }
+  function bgmModal() {
+    var cur = SND.track();
+    modal('<h3>🎵 배경음악 고르기</h3><div class="small" style="margin-bottom:8px">게임 중 흐르는 음악을 골라요. 보스전에서는 보스 전용 음악이 나와요.</div>' +
+      SND.tracks.map(function (t) { return '<button class="mid bgmopt' + (t.id === cur ? ' on' : '') + '" data-m="t:' + t.id + '">' + (t.id === cur ? '▶ ' : '') + t.name + '</button>'; }).join('') +
+      '<button class="mid ghost" data-m="x">닫기</button>', function (v) {
+        if (v === 'x') return closeModal();
+        if (v.indexOf('t:') === 0) { if (!SND.isOn()) { SND.toggle(); render(); } SND.setTrack(v.slice(2)); SND.play('pick'); bgmModal(); toast('🎵 ' + SND.tracks.filter(function (t) { return t.id === v.slice(2); })[0].name, 1300); }
+      });
+  }
 
   // ---------- 그림 자원 (복셀 던전 팩) ----------
   var VOX = window.VOX || { mon: {}, fx: {}, ui: {}, map: {} };
@@ -2337,7 +2397,7 @@ window.NETROOM = (function () {
     // 3) 전투 끝 / 지도 / 뽑기 / 결과
     if (g.over && !prev.over) q(10, function () { saveRecords(g); });
     if (g.over && !prev.over) q(10, function () { sceneMusic(g); if (g.over === 'win') { SND.fanfare(true); banner('🏆 승리!', 'win', 2200); } else { SND.play('bigdie', 0.8); banner('💀 패배…', 'foe', 2200); } });
-    if (g.phase === 'map' && prev.phase === 'battle' && !g.over) q(900, function () { sceneMusic(g); SND.fanfare(false); banner('🏆 ' + E.ENEMIES[prev.b.enemy.key].name + ' 처치!', 'win', 1300); });
+    if (g.phase === 'map' && prev.phase === 'battle' && !g.over) q(900, function () { sceneMusic(g); banner('🏆 ' + E.ENEMIES[prev.b.enemy.key].name + ' 처치!', 'win', 1300); });
     if (g.pos !== prev.pos && g.phase !== 'battle') {
       var sp = E.pathOf(g)[g.pos];
       q(400, function () { SND.play('move'); });
@@ -2704,6 +2764,7 @@ window.NETROOM = (function () {
         modal('<h3>👹 ' + E.ENEMIES[e0.key].name + ' 능력 카드</h3><div class="small">몬스터는 주사위 ' + E.ENEMIES[e0.key].dice + '개를 굴리고, 높은 눈부터 아래 기술을 씁니다. 공격 대상은 12면 주사위로 정해요.</div>' + rows + '<button class="mid" data-m="x">닫기</button>', function () { closeModal(); }); } break;
       case 'logmodal': if (S.g) modal('<h3>📜 진행 기록</h3><div class="logm">' + S.g.log.slice(-80).map(function (l) { return '<div>' + esc(l) + '</div>'; }).join('') + '</div><button class="mid" data-m="x">닫기</button>', function () { closeModal(); }); var lm = document.querySelector('.logm'); if (lm) lm.scrollTop = 1e6; break;
       case 'snd': SND.play('pick'); SND.toggle(); toast(SND.isOn() ? '🔊 소리 켬' : '🔇 소리 끔', 1200); render(); break;
+      case 'bgm': SND.play('pick'); bgmModal(); break;
       case 'menu':
         modal('<h3>메뉴</h3><button class="mid" data-m="rules">📖 게임 방법</button>' + (S.net ? '<button class="mid" data-m="share">📤 친구 초대하기</button>' : '') + '<button class="mid" data-m="antidark">🌙 다크모드 보정 ' + (document.body.classList.contains('antidark') ? '켜짐 ✅' : '꺼짐') + '<small style="display:block;font-size:11px;opacity:.8">주사위·카드가 검게 보이면 켜세요</small></button><button class="mid warn" data-m="quit">🚪 게임 나가기</button><button class="mid ghost" data-m="x">닫기</button>', function (v) {
           closeModal();
